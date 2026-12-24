@@ -121,9 +121,14 @@ def close_old_issues():
             # Check if Issues
             if issues:
                 if project.default_state is None:
-                    close_state = State.objects.filter(group="cancelled").first()
+                    close_state = State.objects.filter(project=project, group="cancelled").first()
                 else:
                     close_state = project.default_state
+
+                # Nothing to close to: leave the work items alone and carry on with the next project
+                if close_state is None:
+                    logger.warning("close_old_issues: project %s has no state to close work items to", project_id)
+                    continue
 
                 issues_to_update = []
                 for issue in issues:

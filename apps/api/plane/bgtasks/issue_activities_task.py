@@ -483,6 +483,8 @@ def track_estimate_points(
         )
         if requested_data.get("estimate_point") is not None and new_estimate is None:
             return
+        # Clearing the estimate leaves only the old point; if that is gone too, its type is unknown
+        estimate_point = new_estimate or old_estimate
         issue_activities.append(
             IssueActivity(
                 issue_id=issue_id,
@@ -498,7 +500,7 @@ def track_estimate_points(
                 ),
                 old_value=old_estimate.value if old_estimate else None,
                 new_value=new_estimate.value if new_estimate else None,
-                field="estimate_" + new_estimate.estimate.type,
+                field=f"estimate_{estimate_point.estimate.type}" if estimate_point else "estimate_point",
                 project_id=project_id,
                 workspace_id=workspace_id,
                 comment="updated the estimate point to ",
@@ -800,7 +802,7 @@ def create_cycle_issue_activity(
 
     # Updated Records:
     updated_records = current_instance.get("updated_cycle_issues", [])
-    created_records = json.loads(current_instance.get("created_cycle_issues", []))
+    created_records = json.loads(current_instance.get("created_cycle_issues", "[]"))
 
     for updated_record in updated_records:
         old_cycle = Cycle.objects.filter(pk=updated_record.get("old_cycle_id", None), project_id=project_id).first()
@@ -1401,6 +1403,7 @@ def delete_issue_relation_activity(
             epoch=epoch,
         )
     )
+    inverse_relation = get_inverse_relation(requested_data.get("relation_type"))
     issue_activities.append(
         IssueActivity(
             issue_id=requested_data.get("related_issue"),
@@ -1408,19 +1411,11 @@ def delete_issue_relation_activity(
             verb="deleted",
             old_value=f"{current_issue.project.identifier}-{current_issue.sequence_id}",
             new_value="",
-            field=(
-                "blocking"
-                if requested_data.get("relation_type") == "blocked_by"
-                else (
-                    "blocked_by"
-                    if requested_data.get("relation_type") == "blocking"
-                    else requested_data.get("relation_type")
-                )
-            ),
+            field=inverse_relation,
             project_id=project_id,
             workspace_id=workspace_id,
-            comment=f"deleted {requested_data.get('relation_type')} relation",
-            old_identifier=requested_data.get("related_issue"),
+            comment=f"deleted {inverse_relation} relation",
+            old_identifier=issue_id,
             epoch=epoch,
         )
     )
