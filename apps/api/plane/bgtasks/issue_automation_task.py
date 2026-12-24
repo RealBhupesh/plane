@@ -9,14 +9,14 @@ from datetime import timedelta
 
 # Third party imports
 from celery import shared_task
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 # Django imports
 from django.utils import timezone
 
 # Module imports
 from plane.bgtasks.issue_activities_task import issue_activity
-from plane.db.models import IntakeIssue, Issue, Project, State
+from plane.db.models import CycleIssue, IntakeIssue, Issue, ModuleIssue, Project, State
 from plane.db.models.intake import IntakeIssueStatus
 from plane.utils.exception_logger import log_exception
 
@@ -27,6 +27,16 @@ logger = logging.getLogger("plane.worker")
 def archive_and_close_old_issues():
     archive_old_issues()
     close_old_issues()
+
+
+def _unlinked_or_ended(link_model, end_field):
+    """Work items with no live *link_model* row, or with one whose cycle/module has ended.
+
+    Removing a work item from a cycle or module only soft-deletes the link. A join from
+    Issue still sees that row, while ``link_model.objects`` leaves it out.
+    """
+    live_links = link_model.objects.filter(issue=OuterRef("pk"))
+    return ~Exists(live_links) | Exists(live_links.filter(**{f"{end_field}__lt": timezone.now()}))
 
 
 def archive_old_issues():
@@ -46,10 +56,8 @@ def archive_old_issues():
                     updated_at__lte=(timezone.now() - timedelta(days=archive_in * 30)),
                     state__group__in=["completed", "cancelled"],
                 ),
-                Q(issue_cycle__isnull=True)
-                | (Q(issue_cycle__cycle__end_date__lt=timezone.now()) & Q(issue_cycle__isnull=False)),
-                Q(issue_module__isnull=True)
-                | (Q(issue_module__module__target_date__lt=timezone.now()) & Q(issue_module__isnull=False)),
+                _unlinked_or_ended(CycleIssue, "cycle__end_date"),
+                _unlinked_or_ended(ModuleIssue, "module__target_date"),
             ).filter(
                 Q(issue_intake__status=1)
                 | Q(issue_intake__status=-1)
@@ -107,10 +115,8 @@ def close_old_issues():
                     updated_at__lte=(timezone.now() - timedelta(days=close_in * 30)),
                     state__group__in=["backlog", "unstarted", "started"],
                 ),
-                Q(issue_cycle__isnull=True)
-                | (Q(issue_cycle__cycle__end_date__lt=timezone.now()) & Q(issue_cycle__isnull=False)),
-                Q(issue_module__isnull=True)
-                | (Q(issue_module__module__target_date__lt=timezone.now()) & Q(issue_module__isnull=False)),
+                _unlinked_or_ended(CycleIssue, "cycle__end_date"),
+                _unlinked_or_ended(ModuleIssue, "module__target_date"),
             ).filter(
                 Q(issue_intake__status=1)
                 | Q(issue_intake__status=-1)
