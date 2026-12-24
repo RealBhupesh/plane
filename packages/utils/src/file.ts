@@ -53,13 +53,14 @@ export const getBase64Image = async (url: string): Promise<string> => {
   }
 
   // Try to create a URL object to validate the URL
+  let imageUrl: URL;
   try {
-    new URL(url);
+    imageUrl = new URL(url);
   } catch {
     throw new Error("Invalid URL format");
   }
 
-  const response = await fetch(url);
+  const response = await fetch(imageUrl);
   // check if the response is OK
   if (!response.ok) {
     throw new Error(`Failed to fetch image: ${response.statusText}`);
@@ -77,13 +78,16 @@ export const getBase64Image = async (url: string): Promise<string> => {
       }
     };
 
-    reader.onerror = () => {
+    reader.addEventListener("error", () => {
       reject(new Error("Failed to read the image file."));
-    };
+    });
 
     reader.readAsDataURL(blob);
   });
 };
+
+/** Quotes a value that would otherwise break the row: one with a comma, quote or line break. */
+const toCsvField = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
 
 /**
  * @description downloads a CSV file
@@ -93,8 +97,9 @@ export const getBase64Image = async (url: string): Promise<string> => {
 export const csvDownload = (data: Array<Array<string>> | { [key: string]: string }, name: string) => {
   const rows = Array.isArray(data) ? [...data] : [Object.keys(data), Object.values(data)];
 
-  const csvContent = "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n");
-  const encodedUri = encodeURI(csvContent);
+  const csvContent = rows.map((row) => row.map((value) => toCsvField(String(value ?? ""))).join(",")).join("\n");
+  // encodeURI leaves "#" as is, which ends the data URL and cuts the file short
+  const encodedUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csvContent)}`;
 
   const link = document.createElement("a");
   link.href = encodedUri;
