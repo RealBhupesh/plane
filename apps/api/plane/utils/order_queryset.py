@@ -157,22 +157,30 @@ def sanitize_order_by(value, allowed_fields, default="-created_at"):
 
 
 def order_issue_queryset(issue_queryset, order_by_param="-created_at"):
+    """Order *issue_queryset* and return it with the ordering a paginator must reapply.
+
+    Both must describe the same order: some callers iterate the queryset, others hand
+    the returned param to a paginator, which orders the queryset again from it.
+    """
     # Reject any field that is not in the allowlist before building the queryset.
     # An unrecognised value is silently replaced with the safe default so callers
     # receive consistent output rather than an ORM error or data leak.
     order_by_param = sanitize_order_by(order_by_param, ISSUE_ORDER_BY_ALLOWLIST, default="-created_at")
     # Priority Ordering
     if order_by_param == "priority" or order_by_param == "-priority":
+        # PRIORITY_ORDER starts at the highest priority, so descending priority is ascending rank
+        priority_order_by = "priority_order" if order_by_param.startswith("-") else "-priority_order"
         issue_queryset = issue_queryset.annotate(
             priority_order=Case(
                 *[When(priority=p, then=Value(i)) for i, p in enumerate(PRIORITY_ORDER)],
                 output_field=CharField(),
             )
-        ).order_by("priority_order", "-created_at")
-        order_by_param = "priority_order" if order_by_param.startswith("-") else "-priority_order"
+        ).order_by(priority_order_by, "-created_at")
+        order_by_param = priority_order_by
     # State Ordering
     elif order_by_param in ["state__group", "-state__group"]:
-        state_order = STATE_ORDER if order_by_param in ["state__name", "state__group"] else STATE_ORDER[::-1]
+        # The list is reversed for descending, so the rank itself is always ascending
+        state_order = STATE_ORDER[::-1] if order_by_param.startswith("-") else STATE_ORDER
         issue_queryset = issue_queryset.annotate(
             state_order=Case(
                 *[When(state__group=state_group, then=Value(i)) for i, state_group in enumerate(state_order)],
@@ -180,7 +188,7 @@ def order_issue_queryset(issue_queryset, order_by_param="-created_at"):
                 output_field=CharField(),
             )
         ).order_by("state_order", "-created_at")
-        order_by_param = "-state_order" if order_by_param.startswith("-") else "state_order"
+        order_by_param = "state_order"
     # assignee and label ordering
     elif order_by_param in [
         "labels__name",
