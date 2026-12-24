@@ -121,9 +121,14 @@ def close_old_issues():
             # Check if Issues
             if issues:
                 if project.default_state is None:
-                    close_state = State.objects.filter(group="cancelled").first()
+                    close_state = State.objects.filter(project_id=project_id, group="cancelled").first()
                 else:
                     close_state = project.default_state
+
+                # Nothing to close the issues to, leave them as they are
+                if close_state is None:
+                    logger.warning("close_old_issues: project %s has no cancelled state, skipping", project_id)
+                    continue
 
                 issues_to_update = []
                 for issue in issues:
